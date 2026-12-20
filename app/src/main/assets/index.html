@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f2f2f7">
+<title>离线验证器</title>
+<script>
+(function () {
+  var forced = new URLSearchParams(location.search).get('dark');
+  var dark = forced === '1' || (forced !== '0' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  window.__totpForcedTheme = forced;
+})();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f2f2f7;
+  --glow: #ffffff;
+  --text: #1c1c1e;
+  --text-2: #66666b;
+  --text-3: #86868c;
+  --card: rgba(255, 255, 255, .72);
+  --card-solid: #ffffff;
+  --stroke: rgba(0, 0, 0, .06);
+  --field: rgba(118, 118, 128, .10);
+  --field-stroke: rgba(0, 0, 0, .08);
+  --seg-bg: rgba(118, 118, 128, .12);
+  --seg-thumb: #ffffff;
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .04);
+  --track: rgba(118, 118, 128, .18);
+  --accent: #0a6fe8;
+  --accent-press: #085cc2;
+  --on-accent: #ffffff;
+  --ring: rgba(10, 111, 232, .26);
+  --ok: #248a3d;
+  --bad: #d70015;
+  --warn: #9a5b00;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .03), 0 10px 28px rgba(0, 0, 0, .06);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #050507;
+  --glow: #17171b;
+  --text: #f5f5f7;
+  --text-2: #a1a1a7;
+  --text-3: #6e6e76;
+  --card: rgba(28, 28, 31, .70);
+  --card-solid: #1c1c1f;
+  --stroke: rgba(255, 255, 255, .09);
+  --field: rgba(118, 118, 128, .22);
+  --field-stroke: rgba(255, 255, 255, .10);
+  --seg-bg: rgba(118, 118, 128, .24);
+  --seg-thumb: #58585d;
+  --thumb-shadow: 0 1px 3px rgba(0, 0, 0, .35), 0 0 0 .5px rgba(255, 255, 255, .05);
+  --track: rgba(118, 118, 128, .28);
+  --accent: #2f7cf6;
+  --accent-press: #1f6ae0;
+  --on-accent: #ffffff;
+  --ring: rgba(47, 124, 246, .34);
+  --ok: #32d158;
+  --bad: #ff5d55;
+  --warn: #ffc857;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 12px 32px rgba(0, 0, 0, .35);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; padding: 0; }
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--text);
+  background: radial-gradient(80% 44% at 50% 38%, var(--glow), transparent 74%), var(--bg);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.app {
+  width: 100%; max-width: 400px; margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 12px;
+}
+.app-head { display: flex; align-items: center; gap: 12px; padding: 2px 4px 8px; }
+.mark {
+  flex: none; width: 38px; height: 38px; border-radius: 12px;
+  display: grid; place-items: center; color: #ffffff;
+  background: linear-gradient(160deg, #2c2c31, #0c0c0e);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .18), 0 6px 16px rgba(0, 0, 0, .16);
+}
+:root[data-theme="dark"] .mark { box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 16px rgba(0, 0, 0, .4); }
+.titles { min-width: 0; }
+h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.015em; line-height: 1.25; }
+.sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); letter-spacing: .01em; }
+
+.card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--stroke);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .card { -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .card { background: var(--card-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.label { font-size: 13px; font-weight: 600; color: var(--text-2); letter-spacing: .02em; }
+.field-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 9px; }
+.label-hint { font-size: 11.5px; color: var(--text-3); letter-spacing: .04em; }
+.input-wrap { position: relative; }
+.input {
+  width: 100%; height: 48px; border-radius: 13px;
+  border: 1px solid var(--field-stroke);
+  background: var(--field); color: var(--text);
+  font: inherit; font-size: 16px; padding: 0 14px;
+  outline: none; -webkit-appearance: none; appearance: none;
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+  touch-action: manipulation;
+}
+.input::placeholder { color: var(--text-3); letter-spacing: 0; }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+.mono { font-family: ui-monospace, "SF Mono", "Roboto Mono", "Noto Sans Mono", Menlo, Consolas, monospace; }
+.secret-input { padding-right: 50px; letter-spacing: .04em; }
+.icon-btn {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; border: 0; border-radius: 12px;
+  display: grid; place-items: center;
+  background: transparent; color: var(--text-2);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.icon-btn:active { transform: translateY(-50%) scale(.92); background: var(--field); }
+.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.field-msg { min-height: 18px; margin: 8px 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
+.field-msg[data-tone="error"] { color: var(--bad); }
+.field-msg[data-tone="warn"] { color: var(--warn); }
+
+.code-card { padding: 18px 16px 16px; }
+.code-top { display: flex; align-items: center; justify-content: space-between; }
+.code-display {
+  width: 100%; margin: 8px 0 12px;
+  display: flex; justify-content: center; align-items: baseline;
+  column-gap: .34em;
+  font-family: ui-monospace, "SF Mono", "Roboto Mono", "Noto Sans Mono", Menlo, Consolas, monospace;
+  font-size: clamp(2.4rem, 13vw, 3.4rem); line-height: 1.12; font-weight: 600;
+  letter-spacing: .01em; font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+  color: var(--text); white-space: nowrap;
+  -webkit-user-select: all; user-select: all; -webkit-touch-callout: default;
+}
+.code-display span { flex: none; }
+.code-display.is-placeholder { color: var(--text-3); font-weight: 500; }
+.progress-row { display: flex; align-items: center; gap: 12px; margin-bottom: 15px; }
+.track { flex: 1; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.fill {
+  width: 100%; height: 100%; border-radius: inherit; background: var(--accent);
+  transform-origin: left center; transform: scaleX(0);
+  will-change: transform;
+}
+.countdown {
+  flex: none; min-width: 74px; text-align: right;
+  font-size: 12.5px; color: var(--text-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.btn-primary {
+  width: 100%; height: 48px; border: 0; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--accent); color: var(--on-accent);
+  font: inherit; font-size: 15px; font-weight: 600; letter-spacing: .01em;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+.btn-primary:active:not(:disabled) { transform: scale(.97); background: var(--accent-press); }
+.btn-primary:disabled { opacity: .38; cursor: default; }
+.btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn-primary svg { flex: none; }
+
+.verify-input { padding-right: 14px; }
+.verify-input:placeholder-shown { letter-spacing: 0; }
+.verify-input:not(:placeholder-shown) { letter-spacing: .18em; font-size: 17px; }
+.status {
+  display: flex; align-items: center; gap: 7px; min-height: 20px;
+  margin: 10px 2px 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2);
+}
+.status-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-3);
+  transition: background-color 180ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+.status[data-tone="neutral"] .status-dot { opacity: 0; }
+.status[data-tone="ok"] { color: var(--ok); }
+.status[data-tone="ok"] .status-dot { background: var(--ok); }
+.status[data-tone="bad"] { color: var(--bad); }
+.status[data-tone="bad"] .status-dot { background: var(--bad); }
+
+.options-card { padding: 0; overflow: hidden; }
+.disclosure {
+  width: 100%; min-height: 54px; display: flex; align-items: center; gap: 10px;
+  padding: 0 16px; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-out);
+}
+.disclosure:active { background: rgba(118, 118, 128, .10); }
+.disclosure:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 17px; }
+.disclosure .label { color: var(--text); font-size: 14px; }
+.disclosure-value {
+  margin-left: auto; font-size: 13px; color: var(--text-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.chev { flex: none; width: 16px; height: 16px; color: var(--text-3); transition: transform 220ms var(--ease-out); }
+.disclosure[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.options-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 190ms var(--ease-out); }
+.options-card.is-open .options-body { grid-template-rows: 1fr; transition-duration: 250ms; }
+.options-inner { min-height: 0; overflow: hidden; }
+.options-content { border-top: 1px solid var(--stroke); padding: 6px 16px 14px; }
+.opt-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.opt-row + .opt-row { border-top: 1px solid var(--stroke); }
+.opt-label { flex: none; width: 40px; font-size: 13px; color: var(--text-2); }
+.seg {
+  --count: 2; --index: 0;
+  flex: 1; position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  padding: 2px; border-radius: 12px; background: var(--seg-bg);
+}
+.seg-thumb {
+  position: absolute; top: 2px; bottom: 2px; left: 2px;
+  width: calc((100% - 4px) / var(--count));
+  transform: translateX(calc(var(--index) * 100%));
+  border-radius: 10px; background: var(--seg-thumb); box-shadow: var(--thumb-shadow);
+  transition: transform 230ms var(--ease-out);
+  will-change: transform;
+}
+.seg label {
+  position: relative; z-index: 1; min-height: 44px; display: flex; cursor: pointer;
+  color: var(--text-2); -webkit-tap-highlight-color: transparent;
+  transition: color 180ms var(--ease-out);
+}
+.seg label > span {
+  width: 100%; display: flex; align-items: center; justify-content: center;
+  padding: 0 8px; font-size: 12.5px; font-weight: 500; border-radius: 10px;
+  transition: transform 140ms var(--ease-out);
+}
+.seg label:has(input:checked) { color: var(--text); }
+.seg input:checked + span { color: var(--text); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg label:active > span { transform: scale(.96); }
+.seg input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; border: 0;
+}
+
+.foot {
+  display: flex; align-items: flex-start; gap: 6px; padding: 6px 10px 0;
+  color: var(--text-2); font-size: 11.5px; line-height: 1.55;
+}
+.foot svg { flex: none; margin-top: 2px; }
+.foot p { margin: 0; }
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled) { background: var(--accent-press); }
+  .icon-btn:hover { background: var(--field); color: var(--text); }
+  .disclosure:hover { background: rgba(118, 118, 128, .07); }
+}
+@media (prefers-contrast: more) {
+  :root { --stroke: rgba(0, 0, 0, .30); --field-stroke: rgba(0, 0, 0, .34); --text-2: #3a3a3c; --text-3: #4c4c50; }
+  :root[data-theme="dark"] { --stroke: rgba(255, 255, 255, .34); --field-stroke: rgba(255, 255, 255, .38); --text-2: #d1d1d6; --text-3: #aeaeb2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seg-thumb, .chev, .options-body { transition: none !important; }
+  .btn-primary:active:not(:disabled), .seg label:active > span { transform: none; }
+  .btn-primary, .input, .icon-btn, .disclosure, .status-dot { transition-property: background-color, border-color, box-shadow, color, opacity; }
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="app-head">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 5.2 6.2v5.1c0 4.2 2.8 7.2 6.8 8.8 4-1.6 6.8-4.6 6.8-8.8V6.2z"/><path d="m9.4 12.1 1.8 1.8 3.4-3.6"/></svg>
+    </div>
+    <div class="titles">
+      <h1>离线验证器</h1>
+      <p class="sub">TOTP 生成与核对</p>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="secretLabel">
+    <div class="field-top">
+      <label class="label" id="secretLabel" for="secret">密钥</label>
+      <span class="label-hint">Base32</span>
+    </div>
+    <div class="input-wrap">
+      <input id="secret" class="input mono secret-input" type="password" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="粘贴或输入密钥" aria-describedby="secretMsg">
+      <button type="button" class="icon-btn" id="secretToggle" aria-label="显示密钥" aria-pressed="false">
+        <svg id="eyeShow" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.4"/></svg>
+        <svg id="eyeHide" hidden viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 16"/><path d="M9.9 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a16.7 16.7 0 0 1-2.8 3.3M6.2 7.3A16 16 0 0 0 2.5 12s3.5 6 9.5 6c1.4 0 2.6-.3 3.7-.7"/><path d="M10 10.2a2.4 2.4 0 0 0 3.4 3.4"/></svg>
+      </button>
+    </div>
+    <p class="field-msg" id="secretMsg" role="status" aria-live="polite">可含空格或连字符，仅在本机内存处理</p>
+  </section>
+
+  <section class="card code-card" aria-labelledby="codeLabel">
+    <div class="code-top">
+      <span class="label" id="codeLabel">当前验证码</span>
+    </div>
+    <div class="code-display is-placeholder" id="code" role="group" aria-label="当前验证码"><span id="codeA">•••</span><span id="codeB">•••</span></div>
+    <div class="progress-row">
+      <div class="track" aria-hidden="true"><div class="fill" id="fill"></div></div>
+      <span class="countdown" id="countdownText">等待密钥</span>
+    </div>
+    <button type="button" class="btn-primary" id="copyBtn" disabled>
+      <svg id="iconCopy" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2.5"/><path d="M16 5.5V5a2 2 0 0 0-2-2H6.5A2.5 2.5 0 0 0 4 5.5V15"/></svg>
+      <svg id="iconCheck" hidden viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+      <span id="copyLabel">复制验证码</span>
+    </button>
+    <span class="sr-only" id="announcer" role="status" aria-live="polite"></span>
+  </section>
+
+  <section class="card" aria-labelledby="verifyLabel">
+    <div class="field-top">
+      <label class="label" id="verifyLabel" for="verify">核对验证码</label>
+    </div>
+    <input id="verify" class="input mono verify-input" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="输入验证码" aria-describedby="verifyStatus">
+    <p class="status" id="verifyStatus" data-tone="neutral" aria-live="polite" aria-atomic="true">
+      <span class="status-dot" aria-hidden="true"></span><span id="verifyStatusText">输入密钥后可以核对验证码</span>
+    </p>
+  </section>
+
+  <section class="card options-card" id="optionsCard">
+    <button type="button" class="disclosure" id="optionsToggle" aria-expanded="false" aria-controls="optionsBody">
+      <span class="label">选项</span>
+      <span class="disclosure-value" id="optionsSummary">SHA-1 · 6 位 · 30 秒</span>
+      <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <div class="options-body" id="optionsBody" inert aria-hidden="true">
+      <div class="options-inner">
+        <div class="options-content">
+          <div class="opt-row">
+            <span class="opt-label" id="algLabel">算法</span>
+            <div class="seg" role="radiogroup" aria-labelledby="algLabel" data-seg="alg" style="--count:3">
+              <div class="seg-thumb" aria-hidden="true"></div>
+              <label><input type="radio" name="alg" value="SHA1" checked><span>SHA-1</span></label>
+              <label><input type="radio" name="alg" value="SHA256"><span>SHA-256</span></label>
+              <label><input type="radio" name="alg" value="SHA512"><span>SHA-512</span></label>
+            </div>
+          </div>
+          <div class="opt-row">
+            <span class="opt-label" id="digitsLabel">位数</span>
+            <div class="seg" role="radiogroup" aria-labelledby="digitsLabel" data-seg="digits" style="--count:2">
+              <div class="seg-thumb" aria-hidden="true"></div>
+              <label><input type="radio" name="digits" value="6" checked><span>6 位</span></label>
+              <label><input type="radio" name="digits" value="8"><span>8 位</span></label>
+            </div>
+          </div>
+          <div class="opt-row">
+            <span class="opt-label" id="periodLabel">周期</span>
+            <div class="seg" role="radiogroup" aria-labelledby="periodLabel" data-seg="period" style="--count:2">
+              <div class="seg-thumb" aria-hidden="true"></div>
+              <label><input type="radio" name="period" value="30" checked><span>30 秒</span></label>
+              <label><input type="radio" name="period" value="60"><span>60 秒</span></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+    <p>密钥与验证码只存在于本次页面内存，不写入存储、不联网。</p>
+  </footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  // ===== TOTP CORE
+  const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+  function base32Decode(raw) {
+    const cleaned = String(raw).toUpperCase().replace(/[\s-]/g, '').replace(/=+$/, '');
+    if (cleaned.length === 0) return { error: 'empty' };
+    let bits = 0;
+    let value = 0;
+    const out = [];
+    for (let i = 0; i < cleaned.length; i++) {
+      const idx = BASE32_ALPHABET.indexOf(cleaned[i]);
+      if (idx === -1) return { error: 'invalid', char: cleaned[i] };
+      value = (value << 5) | idx;
+      bits += 5;
+      if (bits >= 8) {
+        out.push((value >>> (bits - 8)) & 0xff);
+        bits -= 8;
+        value &= (1 << bits) - 1;
+      }
+    }
+    if (out.length === 0) return { error: 'short' };
+    return { bytes: Uint8Array.from(out) };
+  }
+
+  function concatBytes(a, b) {
+    const out = new Uint8Array(a.length + b.length);
+    out.set(a);
+    out.set(b, a.length);
+    return out;
+  }
+
+  function sha1(bytes) {
+    const len = bytes.length;
+    const ml = len * 8;
+    const total = Math.ceil((len + 1 + 8) / 64) * 64;
+    const msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[len] = 0x80;
+    const view = new DataView(msg.buffer);
+    view.setUint32(total - 8, Math.floor(ml / 4294967296));
+    view.setUint32(total - 4, ml % 4294967296);
+    let h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
+    const w = new Uint32Array(80);
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+      for (let i = 16; i < 80; i++) {
+        const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+        w[i] = (x << 1) | (x >>> 31);
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4;
+      for (let i = 0; i < 80; i++) {
+        let f, k;
+        if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+        else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+        const t = ((((a << 5) | (a >>> 27)) >>> 0) + (f >>> 0) + e + k + w[i]) >>> 0;
+        e = d; d = c; c = ((b << 30) | (b >>> 2)) >>> 0; b = a; a = t;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0;
+      h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
+    }
+    const out = new Uint8Array(20);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(0, h0); dv.setUint32(4, h1); dv.setUint32(8, h2); dv.setUint32(12, h3); dv.setUint32(16, h4);
+    return out;
+  }
+
+  const SHA256_K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const SHA256_H0 = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+
+  function rotr32(x, n) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256(bytes) {
+    const len = bytes.length;
+    const ml = len * 8;
+    const total = Math.ceil((len + 1 + 8) / 64) * 64;
+    const msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[len] = 0x80;
+    const view = new DataView(msg.buffer);
+    view.setUint32(total - 8, Math.floor(ml / 4294967296));
+    view.setUint32(total - 4, ml % 4294967296);
+    const H = SHA256_H0.slice();
+    const w = new Uint32Array(64);
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const x = w[i - 15], y = w[i - 2];
+        const s0 = rotr32(x, 7) ^ rotr32(x, 18) ^ (x >>> 3);
+        const s1 = rotr32(y, 17) ^ rotr32(y, 19) ^ (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const dv = new DataView(out.buffer);
+    for (let i = 0; i < 8; i++) dv.setUint32(i * 4, H[i]);
+    return out;
+  }
+
+  const SHA512_K_HEX = ['428a2f98d728ae22','7137449123ef65cd','b5c0fbcfec4d3b2f','e9b5dba58189dbbc','3956c25bf348b538','59f111f1b605d019','923f82a4af194f9b','ab1c5ed5da6d8118','d807aa98a3030242','12835b0145706fbe','243185be4ee4b28c','550c7dc3d5ffb4e2','72be5d74f27b896f','80deb1fe3b1696b1','9bdc06a725c71235','c19bf174cf692694','e49b69c19ef14ad2','efbe4786384f25e3','0fc19dc68b8cd5b5','240ca1cc77ac9c65','2de92c6f592b0275','4a7484aa6ea6e483','5cb0a9dcbd41fbd4','76f988da831153b5','983e5152ee66dfab','a831c66d2db43210','b00327c898fb213f','bf597fc7beef0ee4','c6e00bf33da88fc2','d5a79147930aa725','06ca6351e003826f','142929670a0e6e70','27b70a8546d22ffc','2e1b21385c26c926','4d2c6dfc5ac42aed','53380d139d95b3df','650a73548baf63de','766a0abb3c77b2a8','81c2c92e47edaee6','92722c851482353b','a2bfe8a14cf10364','a81a664bbc423001','c24b8b70d0f89791','c76c51a30654be30','d192e819d6ef5218','d69906245565a910','f40e35855771202a','106aa07032bbd1b8','19a4c116b8d2d0c8','1e376c085141ab53','2748774cdf8eeb99','34b0bcb5e19b48a8','391c0cb3c5c95a63','4ed8aa4ae3418acb','5b9cca4f7763e373','682e6ff3d6b2b8a3','748f82ee5defb2fc','78a5636f43172f60','84c87814a1f0ab72','8cc702081a6439ec','90befffa23631e28','a4506cebde82bde9','bef9a3f7b2c67915','c67178f2e372532b','ca273eceea26619c','d186b8c721c0c207','eada7dd6cde0eb1e','f57d4f7fee6ed178','06f067aa72176fba','0a637dc5a2c898a6','113f9804bef90dae','1b710b35131c471b','28db77f523047d84','32caab7b40c72493','3c9ebe0a15c9bebc','431d67c49c100d4c','4cc5d4becb3e42b6','597f299cfc657e2a','5fcb6fab3ad6faec','6c44198c4a475817'];
+  const SHA512_H0_HEX = ['6a09e667f3bcc908','bb67ae8584caa73b','3c6ef372fe94f82b','a54ff53a5f1d36f1','510e527fade682d1','9b05688c2b3e6c1f','1f83d9abfb41bd6b','5be0cd19137e2179'];
+
+  function sha512(bytes) {
+    const H = SHA512_H0_HEX.map(function (h) { return BigInt('0x' + h); });
+    const K = SHA512_K_HEX.map(function (k) { return BigInt('0x' + k); });
+    const M = (1n << 64n) - 1n;
+    const len = bytes.length;
+    const total = Math.ceil((len + 1 + 16) / 128) * 128;
+    const msg = new Uint8Array(total);
+    msg.set(bytes);
+    msg[len] = 0x80;
+    const view = new DataView(msg.buffer);
+    view.setBigUint64(total - 16, 0n);
+    view.setBigUint64(total - 8, BigInt(len) * 8n);
+    const W = new Array(80);
+    const rotr = function (x, n) {
+      const b = BigInt(n);
+      return ((x >> b) | (x << (64n - b))) & M;
+    };
+    for (let off = 0; off < total; off += 128) {
+      for (let i = 0; i < 16; i++) W[i] = view.getBigUint64(off + i * 8);
+      for (let i = 16; i < 80; i++) {
+        const x = W[i - 15], y = W[i - 2];
+        const s0 = rotr(x, 1) ^ rotr(x, 8) ^ (x >> 7n);
+        const s1 = rotr(y, 19) ^ rotr(y, 61) ^ (y >> 6n);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) & M;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 80; i++) {
+        const S1 = rotr(e, 14) ^ rotr(e, 18) ^ rotr(e, 41);
+        const ch = (e & f) ^ ((~e & M) & g);
+        const t1 = (h + S1 + ch + K[i] + W[i]) & M;
+        const S0 = rotr(a, 28) ^ rotr(a, 34) ^ rotr(a, 39);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) & M;
+        h = g; g = f; f = e; e = (d + t1) & M; d = c; c = b; b = a; a = (t1 + t2) & M;
+      }
+      H[0] = (H[0] + a) & M; H[1] = (H[1] + b) & M; H[2] = (H[2] + c) & M; H[3] = (H[3] + d) & M;
+      H[4] = (H[4] + e) & M; H[5] = (H[5] + f) & M; H[6] = (H[6] + g) & M; H[7] = (H[7] + h) & M;
+    }
+    const out = new Uint8Array(64);
+    const dv = new DataView(out.buffer);
+    for (let i = 0; i < 8; i++) dv.setBigUint64(i * 8, H[i]);
+    return out;
+  }
+
+  const ALG_SPECS = {
+    SHA1: { hash: sha1, blockSize: 64 },
+    SHA256: { hash: sha256, blockSize: 64 },
+    SHA512: { hash: sha512, blockSize: 128 }
+  };
+
+  function hmac(algName, key, message) {
+    const spec = ALG_SPECS[algName];
+    let k = key;
+    if (k.length > spec.blockSize) k = spec.hash(k);
+    const ipad = new Uint8Array(spec.blockSize);
+    const opad = new Uint8Array(spec.blockSize);
+    for (let i = 0; i < spec.blockSize; i++) {
+      const kb = i < k.length ? k[i] : 0;
+      ipad[i] = kb ^ 0x36;
+      opad[i] = kb ^ 0x5c;
+    }
+    return spec.hash(concatBytes(opad, spec.hash(concatBytes(ipad, message))));
+  }
+
+  function counterBytes(counter) {
+    const out = new Uint8Array(8);
+    let v = BigInt(counter);
+    for (let i = 7; i >= 0; i--) {
+      out[i] = Number(v & 0xffn);
+      v >>= 8n;
+    }
+    return out;
+  }
+
+  function hotp(algName, keyBytes, counter, digits) {
+    const h = hmac(algName, keyBytes, counterBytes(counter));
+    const off = h[h.length - 1] & 0x0f;
+    const bin = ((h[off] & 0x7f) << 24) | (h[off + 1] << 16) | (h[off + 2] << 8) | h[off + 3];
+    const mod = Math.pow(10, digits);
+    return String(bin % mod).padStart(digits, '0');
+  }
+  // ===== END TOTP CORE
+
+  const root = document.documentElement;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const forcedTheme = window.__totpForcedTheme;
+  if (!forcedTheme) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+      root.dataset.theme = e.matches ? 'dark' : 'light';
+    });
+  }
+
+  function byId(id) { return document.getElementById(id); }
+  const el = {
+    secret: byId('secret'),
+    secretMsg: byId('secretMsg'),
+    secretToggle: byId('secretToggle'),
+    eyeShow: byId('eyeShow'),
+    eyeHide: byId('eyeHide'),
+    code: byId('code'),
+    codeA: byId('codeA'),
+    codeB: byId('codeB'),
+    fill: byId('fill'),
+    countdownText: byId('countdownText'),
+    copyBtn: byId('copyBtn'),
+    copyLabel: byId('copyLabel'),
+    iconCopy: byId('iconCopy'),
+    iconCheck: byId('iconCheck'),
+    announcer: byId('announcer'),
+    verify: byId('verify'),
+    verifyStatus: byId('verifyStatus'),
+    verifyStatusText: byId('verifyStatusText'),
+    optionsCard: byId('optionsCard'),
+    optionsToggle: byId('optionsToggle'),
+    optionsBody: byId('optionsBody'),
+    optionsSummary: byId('optionsSummary')
+  };
+
+  const state = {
+    alg: 'SHA1',
+    digits: 6,
+    period: 30,
+    secretBytes: null,
+    code: '',
+    codeKey: '',
+    step: -1,
+    copiedTimer: 0,
+    lastCountdown: '',
+    lastRenderedCode: undefined
+  };
+
+  const ALG_LABELS = { SHA1: 'SHA-1', SHA256: 'SHA-256', SHA512: 'SHA-512' };
+
+  function setSecretMsg(text, tone) {
+    el.secretMsg.textContent = text;
+    if (tone) el.secretMsg.dataset.tone = tone;
+    else el.secretMsg.removeAttribute('data-tone');
+  }
+
+  function decodeSecretInput(raw) {
+    const res = base32Decode(raw);
+    if (res.error === 'invalid') {
+      setSecretMsg('无效字符「' + res.char + '」，Base32 仅含 A–Z 和 2–7', 'error');
+      el.secret.setAttribute('aria-invalid', 'true');
+      return null;
+    }
+    if (res.error === 'short') {
+      setSecretMsg('密钥太短，请检查是否完整', 'error');
+      el.secret.setAttribute('aria-invalid', 'true');
+      return null;
+    }
+    if (res.error === 'empty') {
+      el.secret.removeAttribute('aria-invalid');
+      return null;
+    }
+    el.secret.removeAttribute('aria-invalid');
+    const bits = res.bytes.length * 8;
+    if (bits < 128) setSecretMsg('密钥长度 ' + bits + ' 位，偏短；建议至少 128 位', 'warn');
+    else setSecretMsg('密钥长度 ' + bits + ' 位', null);
+    return res.bytes;
+  }
+
+  function updateSecret() {
+    const raw = el.secret.value;
+    if (raw.trim() === '') {
+      state.secretBytes = null;
+      el.secret.removeAttribute('aria-invalid');
+      setSecretMsg('可含空格或连字符，仅在本机内存处理', null);
+    } else {
+      state.secretBytes = decodeSecretInput(raw);
+    }
+    refreshCode(true);
+    validateVerify();
+  }
+
+  function updateSummary() {
+    el.optionsSummary.textContent = ALG_LABELS[state.alg] + ' · ' + state.digits + ' 位 · ' + state.period + ' 秒';
+  }
+
+  function renderCode() {
+    const digits = state.digits;
+    const hasCode = !!state.code;
+    const text = hasCode ? state.code : '•'.repeat(digits);
+    const half = digits / 2;
+    el.code.classList.toggle('is-placeholder', !hasCode);
+    el.codeA.textContent = text.slice(0, half);
+    el.codeB.textContent = text.slice(half);
+    el.code.setAttribute('aria-label', hasCode ? '当前验证码 ' + el.codeA.textContent + ' ' + el.codeB.textContent : '当前验证码');
+    el.copyBtn.disabled = !hasCode;
+    if (hasCode && state.lastRenderedCode && state.lastRenderedCode !== state.code && !reducedMotion.matches && el.code.animate) {
+      el.code.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 140, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    }
+    if (state.lastRenderedCode !== undefined && state.lastRenderedCode !== state.code) resetCopyButton();
+    state.lastRenderedCode = state.code;
+    fitCode();
+  }
+
+  function fitCode() {
+    el.code.style.fontSize = '';
+    let size = parseFloat(window.getComputedStyle(el.code).fontSize);
+    let guard = 0;
+    const fits = function () {
+      const gap = parseFloat(window.getComputedStyle(el.code).columnGap) || 0;
+      const need = el.codeA.getBoundingClientRect().width + el.codeB.getBoundingClientRect().width + gap;
+      return need <= el.code.clientWidth + 0.5;
+    };
+    while (!fits() && size > 22 && guard < 80) {
+      size -= 1;
+      el.code.style.fontSize = size + 'px';
+      guard++;
+    }
+  }
+
+  function refreshCode(force) {
+    const periodMs = state.period * 1000;
+    const now = Date.now();
+    const step = Math.floor(now / periodMs);
+    if (!state.secretBytes) {
+      if (!force && state.codeKey === '') return false;
+      state.codeKey = '';
+      state.step = step;
+      state.code = '';
+      renderCode();
+      return true;
+    }
+    const key = state.alg + '|' + state.digits + '|' + state.period + '|' + step;
+    if (!force && key === state.codeKey) return false;
+    state.codeKey = key;
+    state.step = step;
+    state.code = hotp(state.alg, state.secretBytes, step, state.digits);
+    renderCode();
+    return true;
+  }
+
+  function validateVerify() {
+    const value = el.verify.value;
+    const digits = state.digits;
+    let tone = 'neutral';
+    let text = '';
+    if (!state.code) {
+      text = '输入密钥后可以核对验证码';
+    } else if (value.length === 0) {
+      text = '输入 ' + digits + ' 位验证码进行核对';
+    } else if (value.length < digits) {
+      text = '';
+    } else {
+      let matchOffset = null;
+      const offsets = [0, -1, 1];
+      for (let i = 0; i < offsets.length; i++) {
+        const candidate = hotp(state.alg, state.secretBytes, state.step + offsets[i], digits);
+        if (candidate === value) { matchOffset = offsets[i]; break; }
+      }
+      if (matchOffset === 0) { tone = 'ok'; text = '验证通过 · 当前周期'; }
+      else if (matchOffset === -1) { tone = 'ok'; text = '验证通过 · 上一周期（容差内）'; }
+      else if (matchOffset === 1) { tone = 'ok'; text = '验证通过 · 下一周期（容差内）'; }
+      else { tone = 'bad'; text = '验证码不一致，请检查密钥或选项'; }
+    }
+    el.verifyStatus.dataset.tone = tone;
+    el.verifyStatusText.textContent = text;
+  }
+
+  function resetCopyButton() {
+    if (state.copiedTimer) { window.clearTimeout(state.copiedTimer); state.copiedTimer = 0; }
+    el.copyLabel.textContent = '复制验证码';
+    el.iconCopy.hidden = false;
+    el.iconCheck.hidden = true;
+  }
+
+  function announce(text) {
+    el.announcer.textContent = '';
+    window.setTimeout(function () { el.announcer.textContent = text; }, 40);
+  }
+
+  function legacyCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.left = '0';
+    ta.style.opacity = '0';
+    ta.style.fontSize = '16px';
+    document.body.appendChild(ta);
+    let ok = false;
+    try {
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function onCopyResult(ok) {
+    if (state.copiedTimer) window.clearTimeout(state.copiedTimer);
+    state.copiedTimer = 0;
+    if (ok) {
+      el.copyLabel.textContent = '已复制';
+      el.iconCopy.hidden = true;
+      el.iconCheck.hidden = false;
+      announce('验证码已复制');
+      state.copiedTimer = window.setTimeout(resetCopyButton, 1800);
+    } else {
+      el.copyLabel.textContent = '复制失败，请长按验证码';
+      announce('复制失败');
+      state.copiedTimer = window.setTimeout(resetCopyButton, 2400);
+    }
+  }
+
+  function tick() {
+    const now = Date.now();
+    const periodMs = state.period * 1000;
+    const remMs = periodMs - (now % periodMs);
+    const ratio = remMs / periodMs;
+    el.fill.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
+    const remaining = Math.ceil(remMs / 1000);
+    const text = state.secretBytes ? '剩余 ' + remaining + ' 秒' : '等待密钥';
+    if (text !== state.lastCountdown) {
+      state.lastCountdown = text;
+      el.countdownText.textContent = text;
+    }
+    if (refreshCode(false)) validateVerify();
+    window.requestAnimationFrame(tick);
+  }
+
+  el.secret.addEventListener('input', updateSecret);
+
+  el.secretToggle.addEventListener('click', function () {
+    const visible = el.secret.type === 'password';
+    el.secret.type = visible ? 'text' : 'password';
+    el.secretToggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    el.secretToggle.setAttribute('aria-label', visible ? '隐藏密钥' : '显示密钥');
+    el.eyeShow.hidden = visible;
+    el.eyeHide.hidden = !visible;
+  });
+
+  el.copyBtn.addEventListener('click', function () {
+    if (!state.code) return;
+    const code = state.code;
+    if (legacyCopy(code)) {
+      onCopyResult(true);
+      return;
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(code).then(function () { onCopyResult(true); }, function () { onCopyResult(false); });
+      return;
+    }
+    onCopyResult(false);
+  });
+
+  el.verify.addEventListener('input', function () {
+    const digits = state.digits;
+    let v = el.verify.value.replace(/[^0-9]/g, '');
+    if (v.length > digits) v = v.slice(0, digits);
+    if (v !== el.verify.value) el.verify.value = v;
+    validateVerify();
+  });
+  el.verify.addEventListener('blur', function () {
+    const v = el.verify.value;
+    if (state.code && v.length > 0 && v.length < state.digits) {
+      el.verifyStatus.dataset.tone = 'neutral';
+      el.verifyStatusText.textContent = '需要 ' + state.digits + ' 位数字，还差 ' + (state.digits - v.length) + ' 位';
+    }
+  });
+  el.verify.addEventListener('focus', function () {
+    if (state.code) validateVerify();
+  });
+
+  let optionsOpen = false;
+  el.optionsToggle.addEventListener('click', function () {
+    optionsOpen = !optionsOpen;
+    el.optionsToggle.setAttribute('aria-expanded', optionsOpen ? 'true' : 'false');
+    el.optionsCard.classList.toggle('is-open', optionsOpen);
+    if (optionsOpen) {
+      el.optionsBody.removeAttribute('inert');
+      el.optionsBody.removeAttribute('aria-hidden');
+    } else {
+      el.optionsBody.setAttribute('inert', '');
+      el.optionsBody.setAttribute('aria-hidden', 'true');
+    }
+  });
+
+  const segGroups = Array.prototype.slice.call(document.querySelectorAll('.seg'));
+  segGroups.forEach(function (group) {
+    const inputs = Array.prototype.slice.call(group.querySelectorAll('input[type="radio"]'));
+    const checked = group.querySelector('input[type="radio"]:checked');
+    if (checked) group.style.setProperty('--index', String(inputs.indexOf(checked)));
+    group.addEventListener('change', function (e) {
+      const input = e.target;
+      if (!input || input.type !== 'radio') return;
+      const idx = inputs.indexOf(input);
+      if (idx < 0) return;
+      group.style.setProperty('--index', String(idx));
+      const name = group.getAttribute('data-seg');
+      if (name === 'alg') {
+        state.alg = input.value;
+      } else if (name === 'digits') {
+        state.digits = parseInt(input.value, 10);
+        el.verify.setAttribute('maxlength', String(state.digits));
+        el.verify.value = '';
+      } else if (name === 'period') {
+        state.period = parseInt(input.value, 10);
+      }
+      updateSummary();
+      refreshCode(true);
+      validateVerify();
+    });
+  });
+
+  window.addEventListener('resize', fitCode);
+
+  updateSummary();
+  refreshCode(true);
+  validateVerify();
+  window.requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
